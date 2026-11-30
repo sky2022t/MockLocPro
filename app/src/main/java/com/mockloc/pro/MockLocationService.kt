@@ -1,0 +1,194 @@
+package com.mockloc.pro
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.location.Location
+import android.location.LocationManager
+import android.location.provider.ProviderProperties
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.SystemClock
+import androidx.core.app.NotificationCompat
+import kotlin.random.Random
+
+class MockLocationService : Service() {
+
+    companion object {
+        const val ACTION_START = "com.mockloc.pro.ACTION_START"
+        const val ACTION_UPDATE = "com.mockloc.pro.ACTION_UPDATE"
+        const val ACTION_STOP = "com.mockloc.pro.ACTION_STOP"
+        const val EXTRA_LAT = "extra_lat"
+        const val EXTRA_LNG = "extra_lng"
+
+        private const val CHANNEL_ID = "mock_loc_channel"
+        private const val NOTIF_ID = 1001
+
+        @Volatile
+        var isRunning: Boolean = false
+    }
+
+    private lateinit var locationManager: LocationManager
+    private var workerThread: HandlerThread? = null
+    private var workerHandler: Handler? = null
+
+    @Volatile
+    private var targetLat = 39.9073
+    @Volatile
+    private var targetLng = 116.3912
+
+    private val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+
+    private val pushTask = object : Runnable {
+        override fun run() {
+            if (!isRunning) return
+            pushLocationToAll()
+            workerHandler?.postDelayed(this, 800L)
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopMocking()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_UPDATE -> {
+                targetLat = intent.getDoubleExtra(EXTRA_LAT, targetLat)
+                targetLng = intent.getDoubleExtra(EXTRA_LNG, targetLng)
+                if (isRunning) pushLocationToAll()
+            }
+            ACTION_START -> {
+                targetLat = intent.getDoubleExtra(EXTRA_LAT, targetLat)
+                targetLng = intent.getDoubleExtra(EXTRA_LNG, targetLng)
+                startForegroundCompat()
+                if (!isRunning) {
+                    isRunning = true
+                    setupProviders()
+                    startWorker()
+                }
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun startForegroundCompat() {
+        val openIntent = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setContentTitle("MockLocPro 运行中")
+            .setContentText("正在持续注入虚拟坐标")
+            .setOngoing(true)
+            .setContentIntent(openIntent)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        } else {
+            startForeground(NOTIF_ID, notif)
+        }
+    }
+
+    private fun setupProviders() {
+        for (provider in providers) {
+            try { locationManager.removeTestProvider(provider) } catch (_: Exception) {}
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val props = ProviderProperties.Builder()
+                        .setHasAltitudeSupport(true)
+                        .setHasSpeedSupport(true)
+                        .setHasBearingSupport(true)
+                        .setPowerUsage(ProviderProperties.POWER_USAGE_LOW)
+                        .setAccuracy(ProviderProperties.ACCURACY_FINE)
+                        .build()
+                    locationManager.addTestProvider(provider, props)
+                } else {
+                    @Suppress("DEPRECATION")
+                    locationManager.addTestProvider(
+                        provider, false, false, false, false,
+                        true, true, true, 1, 1
+                    )
+                }
+                locationManager.setTestProviderEnabled(provider, true)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    private fun startWorker() {
+        workerThread = HandlerThread("MockLocationPusher").apply { start() }
+        workerHandler = Handler(workerThread!!.looper)
+        workerHandler?.post(pushTask)
+    }
+
+    private fun pushLocationToAll() {
+        val jitterLat = (Random.nextDouble() - 0.5) * 0.000012
+        val jitterLng = (Random.nextDouble() - 0.5) * 0.000012
+        val now = System.currentTimeMillis()
+        val nanos = SystemClock.elapsedRealtimeNanos()
+
+        for (provider in providers) {
+            try {
+                val loc = Location(provider).apply {
+                    latitude = targetLat + jitterLat
+                    longitude = targetLng + jitterLng
+                    altitude = 32.5 + Random.nextDouble() * 1.5
+                    accuracy = if (provider == LocationManager.GPS_PROVIDER) 3.5f else 12.0f
+                    speed = 0.0f
+                    bearing = 0.0f
+                    time = now
+                    elapsedRealtimeNanos = nanos
+                }
+                locationManager.setTestProviderLocation(provider, loc)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    private fun stopMocking() {
+        isRunning = false
+        workerHandler?.removeCallbacksAndMessages(null)
+        workerThread?.quitSafely()
+        workerThread = null
+        workerHandler = null
+        for (provider in providers) {
+            try {
+                locationManager.setTestProviderEnabled(provider, false)
+                locationManager.removeTestProvider(provider)
+            } catch (_: Exception) {}
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+    }
+
+    override fun onDestroy() {
+        stopMocking()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun createNotificationChannel() {
+        val nm = getSystemService(NotificationManager::class.java)
+        val ch = NotificationChannel(CHANNEL_ID, "虚拟定位服务", NotificationManager.IMPORTANCE_LOW)
+        nm.createNotificationChannel(ch)
+    }
+}
