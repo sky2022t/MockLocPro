@@ -49,6 +49,6 @@ object ConfigStore {
             .putBoolean(KEY_HIDE_MOCK, hideMock)
             .putBoolean(KEY_BLOCK_WIFI_CELL, blockWifiCell)
             .putBoolean(KEY_FORCE_OVERRIDE, forceOverride)
-            .apply()
+            .commit()
     }
 }

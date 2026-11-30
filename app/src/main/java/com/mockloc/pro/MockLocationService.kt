@@ -12,6 +12,7 @@ import android.location.Location
 import android.location.LocationManager
 import android.location.provider.ProviderProperties
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
@@ -39,12 +40,18 @@ class MockLocationService : Service() {
     private var workerThread: HandlerThread? = null
     private var workerHandler: Handler? = null
 
-    @Volatile
-    private var targetLat = 39.9073
-    @Volatile
-    private var targetLng = 116.3912
+    @Volatile private var targetLat = 39.9073
+    @Volatile private var targetLng = 116.3912
 
-    private val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+    private val providers: List<String> by lazy {
+        buildList {
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(LocationManager.FUSED_PROVIDER)
+            }
+        }
+    }
 
     private val pushTask = object : Runnable {
         override fun run() {
@@ -108,7 +115,10 @@ class MockLocationService : Service() {
 
     private fun setupProviders() {
         for (provider in providers) {
-            try { locationManager.removeTestProvider(provider) } catch (_: Exception) {}
+            try {
+                locationManager.removeTestProvider(provider)
+            } catch (_: Exception) {}
+
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val props = ProviderProperties.Builder()
@@ -151,11 +161,17 @@ class MockLocationService : Service() {
                     latitude = targetLat + jitterLat
                     longitude = targetLng + jitterLng
                     altitude = 32.5 + Random.nextDouble() * 1.5
-                    accuracy = if (provider == LocationManager.GPS_PROVIDER) 3.5f else 12.0f
+                    accuracy = if (provider == LocationManager.GPS_PROVIDER) 3.5f else 10.0f
                     speed = 0.0f
                     bearing = 0.0f
+                    verticalAccuracyMeters = 3.0f
+                    speedAccuracyMetersPerSecond = 0.5f
+                    bearingAccuracyDegrees = 5.0f
                     time = now
                     elapsedRealtimeNanos = nanos
+                    extras = Bundle().apply {
+                        putInt("satellites", 12)
+                    }
                 }
                 locationManager.setTestProviderLocation(provider, loc)
             } catch (e: Exception) {
@@ -170,6 +186,7 @@ class MockLocationService : Service() {
         workerThread?.quitSafely()
         workerThread = null
         workerHandler = null
+
         for (provider in providers) {
             try {
                 locationManager.setTestProviderEnabled(provider, false)
