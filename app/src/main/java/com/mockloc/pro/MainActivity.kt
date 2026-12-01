@@ -3,11 +3,15 @@ package com.mockloc.pro
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.mockloc.pro.databinding.ActivityMainBinding
 import java.util.Locale
 import kotlin.concurrent.thread
@@ -22,13 +26,49 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        applySystemBarInsets()
         setupWebView()
         setupControls()
         updateCoordDisplay()
         refreshStatusUi()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshStatusUi()
+    }
+
+    private fun applySystemBarInsets() {
+        val baseBottomPad = binding.bottomPanel.paddingBottom
+        val topCardBaseMargin = (binding.topStatusCard.layoutParams as ViewGroup.MarginLayoutParams).topMargin
+        val tileBtnBaseMargin = (binding.btnTileSwitch.layoutParams as ViewGroup.MarginLayoutParams).topMargin
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+
+            binding.bottomPanel.setPadding(
+                binding.bottomPanel.paddingLeft,
+                binding.bottomPanel.paddingTop,
+                binding.bottomPanel.paddingRight,
+                baseBottomPad + bars.bottom
+            )
+
+            (binding.topStatusCard.layoutParams as ViewGroup.MarginLayoutParams).apply {
+                topMargin = topCardBaseMargin + bars.top
+                binding.topStatusCard.layoutParams = this
+            }
+
+            (binding.btnTileSwitch.layoutParams as ViewGroup.MarginLayoutParams).apply {
+                topMargin = tileBtnBaseMargin + bars.top
+                binding.btnTileSwitch.layoutParams = this
+            }
+
+            insets
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -72,6 +112,8 @@ class MainActivity : AppCompatActivity() {
         binding.switchGcj02.setOnCheckedChangeListener(onOptionChanged)
         binding.switchHideMock.setOnCheckedChangeListener(onOptionChanged)
         binding.switchBlockWifiCell.setOnCheckedChangeListener(onOptionChanged)
+        binding.switchSdkHook.setOnCheckedChangeListener(onOptionChanged)
+        binding.switchGnssSim.setOnCheckedChangeListener(onOptionChanged)
         binding.switchForceOverride.setOnCheckedChangeListener(onOptionChanged)
 
         binding.btnToggleMock.setOnClickListener {
@@ -83,11 +125,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun currentWgs84(): Pair<Double, Double> {
+    private fun currentCoords(): Pair<Pair<Double, Double>, Pair<Double, Double>> {
         return if (binding.switchGcj02.isChecked) {
-            CoordTransform.gcj02ToWgs84(mapLat, mapLng)
+            val wgs = CoordTransform.gcj02ToWgs84(mapLat, mapLng)
+            val gcj = mapLat to mapLng
+            wgs to gcj
         } else {
-            mapLat to mapLng
+            val wgs = mapLat to mapLng
+            val gcj = CoordTransform.wgs84ToGcj02(mapLat, mapLng)
+            wgs to gcj
         }
     }
 
@@ -98,16 +144,16 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 binding.btnToggleMock.isEnabled = true
                 if (!ok) {
-                    Toast.makeText(this, "Root 授权失败，请先在 Root 管理器中放行本应用", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Root 授权失败，请在 KernelSU 中放行本应用", Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
-                val (wgsLat, wgsLng) = currentWgs84()
-                saveCurrentConfig(active = true, wgsLat = wgsLat, wgsLng = wgsLng)
+                val (wgs, gcj) = currentCoords()
+                saveCurrentConfig(active = true, wgs = wgs, gcj = gcj)
 
                 val intent = Intent(this, MockLocationService::class.java).apply {
                     action = MockLocationService.ACTION_START
-                    putExtra(MockLocationService.EXTRA_LAT, wgsLat)
-                    putExtra(MockLocationService.EXTRA_LNG, wgsLng)
+                    putExtra(MockLocationService.EXTRA_LAT, wgs.first)
+                    putExtra(MockLocationService.EXTRA_LNG, wgs.second)
                 }
                 ContextCompat.startForegroundService(this, intent)
                 refreshStatusUi(forceRunning = true)
@@ -116,8 +162,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopMockFlow() {
-        val (wgsLat, wgsLng) = currentWgs84()
-        saveCurrentConfig(active = false, wgsLat = wgsLat, wgsLng = wgsLng)
+        val (wgs, gcj) = currentCoords()
+        saveCurrentConfig(active = false, wgs = wgs, gcj = gcj)
 
         val intent = Intent(this, MockLocationService::class.java).apply {
             action = MockLocationService.ACTION_STOP
@@ -129,41 +175,48 @@ class MainActivity : AppCompatActivity() {
 
     private fun syncIfRunning() {
         if (!MockLocationService.isRunning) return
-        val (wgsLat, wgsLng) = currentWgs84()
-        saveCurrentConfig(active = true, wgsLat = wgsLat, wgsLng = wgsLng)
-
+        val (wgs, gcj) = currentCoords()
+        saveCurrentConfig(active = true, wgs = wgs, gcj = gcj)
         val intent = Intent(this, MockLocationService::class.java).apply {
             action = MockLocationService.ACTION_UPDATE
-            putExtra(MockLocationService.EXTRA_LAT, wgsLat)
-            putExtra(MockLocationService.EXTRA_LNG, wgsLng)
+            putExtra(MockLocationService.EXTRA_LAT, wgs.first)
+            putExtra(MockLocationService.EXTRA_LNG, wgs.second)
         }
         startService(intent)
     }
 
-    private fun saveCurrentConfig(active: Boolean, wgsLat: Double, wgsLng: Double) {
+    private fun saveCurrentConfig(
+        active: Boolean,
+        wgs: Pair<Double, Double>,
+        gcj: Pair<Double, Double>
+    ) {
         ConfigStore.saveState(
             context = this,
             active = active,
-            wgsLat = wgsLat,
-            wgsLng = wgsLng,
+            wgsLat = wgs.first,
+            wgsLng = wgs.second,
+            gcjLat = gcj.first,
+            gcjLng = gcj.second,
             hideMock = binding.switchHideMock.isChecked,
             blockWifiCell = binding.switchBlockWifiCell.isChecked,
+            sdkHook = binding.switchSdkHook.isChecked,
+            gnssSim = binding.switchGnssSim.isChecked,
             forceOverride = binding.switchForceOverride.isChecked
         )
     }
 
     private fun updateCoordDisplay() {
-        val (wgsLat, wgsLng) = currentWgs84()
+        val (wgs, gcj) = currentCoords()
         binding.tvCoordDisplay.text = String.format(
             Locale.US,
-            "选点: %.6f, %.6f | 写入 WGS-84: %.6f, %.6f",
-            mapLat, mapLng, wgsLat, wgsLng
+            "WGS-84: %.6f, %.6f  |  GCJ-02: %.6f, %.6f",
+            wgs.first, wgs.second, gcj.first, gcj.second
         )
     }
 
     private fun refreshStatusUi(forceRunning: Boolean = MockLocationService.isRunning) {
         val lspState = if (ConfigStore.isLspActive(this)) "LSPosed已激活" else "LSPosed未激活"
-        binding.tvStatus.text = if (forceRunning) "定位生效中 · $lspState" else "未运行 · $lspState"
+        binding.tvStatus.text = if (forceRunning) "终极版生效中 · $lspState" else "未运行 · $lspState"
         binding.btnToggleMock.text = if (forceRunning) "停止虚拟定位" else "启动虚拟定位"
     }
 

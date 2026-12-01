@@ -18,6 +18,8 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import kotlin.math.atan2
+import kotlin.math.hypot
 import kotlin.random.Random
 
 class MockLocationService : Service() {
@@ -42,6 +44,9 @@ class MockLocationService : Service() {
 
     @Volatile private var targetLat = 39.9073
     @Volatile private var targetLng = 116.3912
+    private var driftLat = 0.0
+    private var driftLng = 0.0
+    private var lastBearing = 90.0f
 
     private val providers: List<String> by lazy {
         buildList {
@@ -77,11 +82,15 @@ class MockLocationService : Service() {
             ACTION_UPDATE -> {
                 targetLat = intent.getDoubleExtra(EXTRA_LAT, targetLat)
                 targetLng = intent.getDoubleExtra(EXTRA_LNG, targetLng)
+                driftLat = 0.0
+                driftLng = 0.0
                 if (isRunning) pushLocationToAll()
             }
             ACTION_START -> {
                 targetLat = intent.getDoubleExtra(EXTRA_LAT, targetLat)
                 targetLng = intent.getDoubleExtra(EXTRA_LNG, targetLng)
+                driftLat = 0.0
+                driftLng = 0.0
                 startForegroundCompat()
                 if (!isRunning) {
                     isRunning = true
@@ -100,8 +109,8 @@ class MockLocationService : Service() {
         )
         val notif: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle("MockLocPro 运行中")
-            .setContentText("正在持续注入虚拟坐标")
+            .setContentTitle("MockLocPro 终极版运行中")
+            .setContentText("系统层 + 融合定位 + 卫星仿真已就绪")
             .setOngoing(true)
             .setContentIntent(openIntent)
             .build()
@@ -150,27 +159,43 @@ class MockLocationService : Service() {
     }
 
     private fun pushLocationToAll() {
-        val jitterLat = (Random.nextDouble() - 0.5) * 0.000012
-        val jitterLng = (Random.nextDouble() - 0.5) * 0.000012
+        // 物理连续的随机游走漂移（限制在约 ±1.8m 范围内）
+        val stepLat = (Random.nextDouble() - 0.5) * 0.000004
+        val stepLng = (Random.nextDouble() - 0.5) * 0.000004
+        driftLat = (driftLat + stepLat).coerceIn(-0.000016, 0.000016)
+        driftLng = (driftLng + stepLng).coerceIn(-0.000016, 0.000016)
+
+        val distMeters = hypot(stepLat * 111_000.0, stepLng * 90_000.0)
+        val simSpeed = (distMeters / 0.8).toFloat().coerceIn(0.02f, 0.45f)
+        if (distMeters > 0.02) {
+            val deg = Math.toDegrees(atan2(stepLng, stepLat)).toFloat()
+            lastBearing = (deg + 360f) % 360f
+        }
+
         val now = System.currentTimeMillis()
         val nanos = SystemClock.elapsedRealtimeNanos()
+        val alt = 34.0 + Random.nextDouble() * 1.2
 
         for (provider in providers) {
             try {
                 val loc = Location(provider).apply {
-                    latitude = targetLat + jitterLat
-                    longitude = targetLng + jitterLng
-                    altitude = 32.5 + Random.nextDouble() * 1.5
-                    accuracy = if (provider == LocationManager.GPS_PROVIDER) 3.5f else 10.0f
-                    speed = 0.0f
-                    bearing = 0.0f
-                    verticalAccuracyMeters = 3.0f
-                    speedAccuracyMetersPerSecond = 0.5f
-                    bearingAccuracyDegrees = 5.0f
+                    latitude = targetLat + driftLat
+                    longitude = targetLng + driftLng
+                    altitude = alt
+                    accuracy = if (provider == LocationManager.GPS_PROVIDER) {
+                        3.2f + Random.nextFloat() * 1.4f
+                    } else {
+                        8.5f + Random.nextFloat() * 3.0f
+                    }
+                    speed = simSpeed
+                    bearing = lastBearing
+                    verticalAccuracyMeters = 2.8f
+                    speedAccuracyMetersPerSecond = 0.4f
+                    bearingAccuracyDegrees = 6.0f
                     time = now
                     elapsedRealtimeNanos = nanos
                     extras = Bundle().apply {
-                        putInt("satellites", 12)
+                        putInt("satellites", 14)
                     }
                 }
                 locationManager.setTestProviderLocation(provider, loc)

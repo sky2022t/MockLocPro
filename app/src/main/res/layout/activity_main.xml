@@ -17,11 +17,12 @@
             android:layout_height="match_parent" />
 
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/topStatusCard"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="top|start"
             android:layout_marginStart="14dp"
-            android:layout_marginTop="42dp"
+            android:layout_marginTop="12dp"
             app:cardCornerRadius="14dp"
             app:cardElevation="3dp"
             app:cardBackgroundColor="#E6FFFFFF">
@@ -44,7 +45,7 @@
             android:layout_width="wrap_content"
             android:layout_height="38dp"
             android:layout_gravity="top|end"
-            android:layout_marginTop="40dp"
+            android:layout_marginTop="10dp"
             android:layout_marginEnd="14dp"
             android:text="图源: 高德"
             android:textSize="12sp"
@@ -59,10 +60,13 @@
         app:cardBackgroundColor="#FFFFFF">
 
         <LinearLayout
+            android:id="@+id/bottomPanel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:paddingHorizontal="16dp"
+            android:paddingTop="14dp"
+            android:paddingBottom="14dp">
 
             <TextView
                 android:id="@+id/tvCoordDisplay"
@@ -71,19 +75,19 @@
                 android:text="WGS-84: 39.907300, 116.391200"
                 android:textColor="#6E6E73"
                 android:textSize="12sp"
-                android:layout_marginBottom="10dp" />
+                android:layout_marginBottom="8dp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
-                android:layout_marginBottom="10dp">
+                android:layout_marginBottom="8dp">
 
                 <EditText
                     android:id="@+id/etLat"
                     android:layout_width="0dp"
-                    android:layout_height="42dp"
+                    android:layout_height="40dp"
                     android:layout_weight="1"
                     android:hint="纬度 Lat"
                     android:inputType="numberDecimal|numberSigned"
@@ -93,7 +97,7 @@
                 <EditText
                     android:id="@+id/etLng"
                     android:layout_width="0dp"
-                    android:layout_height="42dp"
+                    android:layout_height="40dp"
                     android:layout_weight="1"
                     android:layout_marginStart="6dp"
                     android:hint="经度 Lng"
@@ -105,49 +109,93 @@
                     android:id="@+id/btnJump"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="42dp"
+                    android:layout_height="40dp"
                     android:layout_marginStart="6dp"
                     android:text="定位"
                     app:cornerRadius="10dp" />
             </LinearLayout>
 
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/switchGcj02"
+            <!-- 双列紧凑功能开关（节省垂直空间） -->
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="GCJ-02 自动转 WGS-84（高德选点必开）"
-                android:textSize="13sp" />
+                android:orientation="horizontal">
 
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/switchHideMock"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="LSPosed 抹除模拟标记 (isMock=false)"
-                android:textSize="13sp" />
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchGcj02"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:checked="true"
+                    android:text="GCJ转WGS"
+                    android:textSize="12sp" />
 
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/switchBlockWifiCell"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="LSPosed 屏蔽 Wi-Fi / 基站防拉回"
-                android:textSize="13sp" />
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchHideMock"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:checked="true"
+                    android:text="抹除Mock"
+                    android:textSize="12sp" />
+            </LinearLayout>
 
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/switchForceOverride"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:checked="false"
-                android:text="LSPosed 强力覆写 Location 经纬度（兜底）"
-                android:textSize="13sp" />
+                android:orientation="horizontal">
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchBlockWifiCell"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:checked="true"
+                    android:text="防拉回堵漏"
+                    android:textSize="12sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchSdkHook"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:checked="true"
+                    android:text="商业SDK接管"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchGnssSim"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:checked="true"
+                    android:text="GNSS星历仿真"
+                    android:textSize="12sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchForceOverride"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:checked="false"
+                    android:text="强力覆写兜底"
+                    android:textSize="12sp" />
+            </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnToggleMock"
                 android:layout_width="match_parent"
-                android:layout_height="50dp"
-                android:layout_marginTop="10dp"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
                 android:text="启动虚拟定位"
                 android:textSize="15sp"
                 android:textStyle="bold"

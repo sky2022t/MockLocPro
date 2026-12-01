@@ -4,22 +4,40 @@ import kotlin.math.*
 
 object CoordTransform {
     private const val PI = Math.PI
+    private const val X_PI = Math.PI * 3000.0 / 180.0
     private const val A = 6378245.0
     private const val EE = 0.00669342162296594323
 
     fun gcj02ToWgs84(gcjLat: Double, gcjLng: Double): Pair<Double, Double> {
         if (outOfChina(gcjLat, gcjLng)) return gcjLat to gcjLng
-        var dLat = transformLat(gcjLng - 105.0, gcjLat - 35.0)
-        var dLng = transformLng(gcjLng - 105.0, gcjLat - 35.0)
-        val radLat = gcjLat / 180.0 * PI
+        val (dLat, dLng) = delta(gcjLat, gcjLng)
+        return (gcjLat - dLat) to (gcjLng - dLng)
+    }
+
+    fun wgs84ToGcj02(wgsLat: Double, wgsLng: Double): Pair<Double, Double> {
+        if (outOfChina(wgsLat, wgsLng)) return wgsLat to wgsLng
+        val (dLat, dLng) = delta(wgsLat, wgsLng)
+        return (wgsLat + dLat) to (wgsLng + dLng)
+    }
+
+    fun gcj02ToBd09(gcjLat: Double, gcjLng: Double): Pair<Double, Double> {
+        val z = sqrt(gcjLng * gcjLng + gcjLat * gcjLat) + 0.00002 * sin(gcjLat * X_PI)
+        val theta = atan2(gcjLat, gcjLng) + 0.000003 * cos(gcjLng * X_PI)
+        val bdLng = z * cos(theta) + 0.0065
+        val bdLat = z * sin(theta) + 0.006
+        return bdLat to bdLng
+    }
+
+    private fun delta(lat: Double, lng: Double): Pair<Double, Double> {
+        var dLat = transformLat(lng - 105.0, lat - 35.0)
+        var dLng = transformLng(lng - 105.0, lat - 35.0)
+        val radLat = lat / 180.0 * PI
         var magic = sin(radLat)
         magic = 1 - EE * magic * magic
         val sqrtMagic = sqrt(magic)
         dLat = (dLat * 180.0) / ((A * (1 - EE)) / (magic * sqrtMagic) * PI)
         dLng = (dLng * 180.0) / (A / sqrtMagic * cos(radLat) * PI)
-        val mgLat = gcjLat + dLat
-        val mgLng = gcjLng + dLng
-        return (gcjLat * 2 - mgLat) to (gcjLng * 2 - mgLng)
+        return dLat to dLng
     }
 
     private fun outOfChina(lat: Double, lng: Double): Boolean {
